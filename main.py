@@ -1,9 +1,10 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from simulator import engine_telemetry_data_generator
 from pydantic import BaseModel, Field
+from typing import List
 
 class TelemetryPayload(BaseModel):
     timestamp: datetime
@@ -18,12 +19,33 @@ current_vehicle_state = {
     "temp_c": 0.0
 }
 
+# -- Websocket Manager --
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: List[WebSocket] = []
+
+    async def connect(self, websocket: WebSocket):
+        await websocket.accept()
+        self.active_connections.append(websocket)
+    
+    async def disconnect(self, websocket: WebSocket):
+        self.active_connections.remove(websocket)
+    
+    async def broadcast(self, message: dict):
+        for connection in self.active_connections:
+            await connection.send_json(message)
+
+manager = ConnectionManager()
+
+
 # Background Task
 async def run_engine_sim():
     async for packet in engine_telemetry_data_generator():
         try:
             valid_data = TelemetryPayload(**packet)
-            current_vehicle_state.update(valid_data.model_dump(mode="json"))
+            safe_data = valid_data.model_dump(mode="json")
+            current_vehicle_state.update(safe_data)
+            await manager.broadcast(safe_data)
         except ValueError as e:
             print(f"CRITICAL: Dropped invalid telemetry packet: {e}")
 
@@ -39,10 +61,16 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Vehicle Telemetry API", lifespan=lifespan)
 
 # Endpoints
-@app.get("/")
-async def health_check():
-    return {"status:": "online", "service": "Vehicle Telemetry API"}
-
-@app.get("/telemetry/current")
+@app.get("/telemetry/current", response_model=TelemetryPayload)
 async def get_current_telemetry():
     return current_vehicle_state
+
+@app.websocket("/ws/telemetry")
+async def websocket_endpoint(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)
+        print("Websocket client disconnected.")

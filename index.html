@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Live Vehicle Dashboard</title>
+    <style>
+        body {
+            font-family: monospace;
+            background-color: #1e1e1e;
+            color: #00ff00;
+            padding: 50px;
+            font-size: 24px;
+            .metric {margin-bottom: 20px;}
+        }
+    </style>
+</head>
+<body>
+    <h1>Live Telemetry Feed</h1>
+    <div class="metric">RPM: <span id="rpm">0</span></div>
+    <div class="metric">SPEED: <span id="speed">0</span> mph</div>
+    <div class="metric">TEMP: <span id="temp">0.0</span> &deg;C</div>
+
+    <script>
+        var ws = new WebSocket("ws://127.0.0.1:8000/ws/telemetry");
+        
+        ws.onmessage = function(event) {
+            var data = JSON.parse(event.data);
+            document.getElementById('rpm').innerText = data.rpm;
+            document.getElementById('speed').innerText = data.speed;
+            document.getElementById('temp').innerText = data.temp_c;
+        };
+    </script>
+</body>
+</html>
